@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CHUD CHAMBER — members only</title>
+<meta name="robots" content="noindex,nofollow">
+<meta property="og:title" content="THE CHUD CHAMBER">
+<meta property="og:description" content="Members only. You know the password, chud.">
+<meta property="og:image" content="https://chudchamber.co/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗿</text></svg>">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #0b0b0b; color: #f2f2f2;
+    font: 16px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  body { min-height: 100dvh; display: grid; place-items: center; padding: 24px;
+    background: repeating-linear-gradient(45deg, #0b0b0b 0 22px, #111 22px 44px); }
+  form { width: min(420px, 100%); border: 3px solid #f2f2f2; background: #0b0b0b; padding: 28px 24px;
+    box-shadow: 10px 10px 0 #c8ff00; }
+  h1 { margin: 0 0 4px; font: 900 clamp(34px, 11vw, 52px)/0.9 Impact, "Arial Black", sans-serif; letter-spacing: -1px; text-transform: uppercase; }
+  h1 span { color: #c8ff00; }
+  p { margin: 10px 0 20px; color: #aaa; font-size: 14px; }
+  input { width: 100%; font: inherit; font-size: 18px; padding: 14px; background: #000; color: #c8ff00;
+    border: 2px solid #555; outline: none; }
+  input:focus { border-color: #c8ff00; }
+  button { margin-top: 12px; width: 100%; font: 900 20px Impact, "Arial Black", sans-serif; text-transform: uppercase;
+    padding: 14px; border: 0; background: #c8ff00; color: #000; cursor: pointer; }
+  button:active { transform: translate(2px, 2px); }
+  button[disabled] { opacity: .6; cursor: wait; }
+  .err { color: #ff4d4d; min-height: 1.4em; margin: 10px 0 0; font-size: 14px; }
+  label { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 13px; color: #888; }
+  label input { width: auto; }
+  @keyframes shake { 25% { transform: translateX(-8px) } 75% { transform: translateX(8px) } }
+  .shake { animation: shake .25s 2; }
+</style>
+</head>
+<body>
+<form id="f" autocomplete="off">
+  <h1>Chud<br><span>Chamber</span></h1>
+  <p>Restricted area. Normies, foids, and Hol's sleep-talk transcripts beyond this point. Password, chud.</p>
+  <input id="pw" type="password" placeholder="password" autofocus aria-label="password">
+  <button id="go">Enter the chamber</button>
+  <label><input id="rm" type="checkbox" autocomplete="off"> remember this device</label>
+  <div class="err" id="err" role="alert"></div>
+</form>
+<script>
+// chamber.bin stores salt(16) | iv(12) | ciphertext together; old gates still fetch payload.bin.
+const ITER = 600000;
+const u8 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+const b64 = (u) => btoa(String.fromCharCode(...u));
+const insults = ["wrong. classic chud behavior.", "nope. ask the group chat, retard.", "denied. touch grass and try again.", "that ain't it, gang.", "incorrect. this has been reported to Aaron."];
+let n = 0;
+const f = document.getElementById("f"), pw = document.getElementById("pw"), err = document.getElementById("err"), go = document.getElementById("go");
+async function unlock(password, remember, saved) {
+  let bytes;
+  try {
+    const response = await fetch("chamber.bin", { cache: "no-cache" });
+    if (!response.ok) throw new Error("Payload unavailable");
+    bytes = new Uint8Array(await response.arrayBuffer());
+  } catch {
+    err.textContent = "Couldn't download the chamber. Try again.";
+    return;
+  }
+  const salt = bytes.subarray(0, 16), iv = bytes.subarray(16, 28), ct = bytes.subarray(28), SALT = b64(salt);
+  let rawKey = saved?.salt === SALT ? saved.key : null;
+  if (saved && !rawKey) {
+    // The salt changes on every build, so a remembered key only opens the build it was saved on.
+    try { localStorage.removeItem("chud-key"); } catch {}
+    err.textContent = "New chamber build. Enter the password again.";
+    return;
+  }
+  if (!rawKey) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    rawKey = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: ITER, hash: "SHA-256" }, base, 256));
+  }
+  const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["decrypt"]);
+  let plain;
+  try {
+    plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+  } catch (error) {
+    if (error.name !== "OperationError") throw error;
+    err.textContent = password === null ? "Enter the chamber password again." : insults[n++ % insults.length];
+    f.classList.remove("shake"); void f.offsetWidth; f.classList.add("shake");
+    pw.select();
+    return;
+  }
+  if (remember) {
+    try { localStorage.setItem("chud-key", SALT + ":" + b64(rawKey)); }
+    catch { alert("Couldn't remember this device. The chamber will still open."); }
+  }
+  const files = JSON.parse(new TextDecoder().decode(plain));
+  const mime = (p) => ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp",
+    mp4: "video/mp4", svg: "image/svg+xml", css: "text/css", js: "text/javascript", mp3: "audio/mpeg", json: "application/json" })[p.split(".").pop().toLowerCase()] || "application/octet-stream";
+  const decoder = new TextDecoder();
+  const urls = new Map();
+  const bundle = "https://bundle.invalid/";
+  function asset(ref, base = bundle) {
+    if (!ref || ref.startsWith("#")) return;
+    try {
+      const url = new URL(ref, base);
+      if (url.origin + "/" !== bundle) return;
+      const blob = urls.get(decodeURIComponent(url.pathname.slice(1)));
+      if (blob) return blob + url.hash;
+    } catch { /* Leave malformed URLs unchanged. */ }
+  }
+  for (const p of Object.keys(files)) {
+    if (p !== "index.html" && mime(p) !== "text/css") urls.set(p, URL.createObjectURL(new Blob([u8(files[p])], { type: mime(p) })));
+  }
+  const rewriteCss = (css, base) => css.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)]+))\s*\)/gi,
+    (match, double, single, bare) => {
+      const url = asset(double ?? single ?? bare, base);
+      return url ? `url("${url}")` : match;
+    });
+  for (const p of Object.keys(files)) {
+    if (mime(p) !== "text/css") continue;
+    const base = new URL(p.split("/").map(encodeURIComponent).join("/"), bundle);
+    const css = rewriteCss(decoder.decode(u8(files[p])), base);
+    urls.set(p, URL.createObjectURL(new Blob([css], { type: "text/css" })));
+  }
+  const page = new DOMParser().parseFromString(decoder.decode(u8(files["index.html"])), "text/html");
+  for (const element of page.querySelectorAll("[src], [href], [poster]")) {
+    for (const attr of ["src", "href", "poster"]) {
+      const url = asset(element.getAttribute(attr));
+      if (url) element.setAttribute(attr, url);
+    }
+  }
+  for (const element of page.querySelectorAll("[srcset]")) {
+    const srcset = element.getAttribute("srcset").replace(/([^\s,]\S*,)(?=\s|$)|([^\s,]\S*)(?:\s+[^,]*)?/g, (candidate, commaRef, ref) => {
+      const path = (commaRef ?? ref).replace(/,+$/, "");
+      const url = asset(path);
+      return url ? url + candidate.slice(path.length) : candidate;
+    });
+    element.setAttribute("srcset", srcset);
+  }
+  for (const element of page.querySelectorAll("[style]")) {
+    element.setAttribute("style", rewriteCss(element.getAttribute("style")));
+  }
+  for (const style of page.querySelectorAll("style")) style.textContent = rewriteCss(style.textContent);
+  for (const script of page.querySelectorAll("script:not([src])")) {
+    script.textContent = script.textContent.replace(/(["'])((?:\\.|(?!\1)[^\\\r\n])*)\1/g,
+      (match, quote, path) => urls.has(path) ? quote + urls.get(path) + quote : match);
+  }
+  document.open(); document.write("<!doctype html>" + page.documentElement.outerHTML); document.close();
+}
+async function enter(...args) {
+  go.disabled = true; go.textContent = "verifying chud status…"; err.textContent = "";
+  try { await unlock(...args); }
+  catch { err.textContent = "Couldn't open the chamber. Try again."; }
+  finally { go.disabled = false; go.textContent = "Enter the chamber"; }
+}
+f.addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!go.disabled) enter(pw.value.trim().toLowerCase(), document.getElementById("rm").checked);
+});
+let saved;
+try {
+  localStorage.removeItem("chud-pw");
+  const [salt, key] = localStorage.getItem("chud-key")?.split(":") ?? [];
+  if (key) saved = { salt, key: u8(key) };
+} catch { /* The gate works without storage. */ }
+if (saved?.key.length === 32) enter(null, false, saved);
+</script>
+</body>
+</html>
